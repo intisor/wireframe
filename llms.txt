@@ -1,0 +1,106 @@
+# wireframe-codec
+
+> Fixed 48-byte telemetry frames with CRC16, a ring buffer, Modbus register decoders and a
+> device simulator CLI. Python standard library only.
+
+Canonical machine-readable spec. Package: `wireframe-codec` (PyPI), import name `wireframe`.
+CLI: `wireframe`.
+
+## Install and import
+
+```bash
+pip install wireframe-codec
+```
+
+```python
+from wireframe import (TelemetryFrame, FrameError, RingBuffer, validate_bytes,
+                       crc16_ccitt, modbus_crc16, modbus_append_crc, modbus_check_crc,
+                       decode_genset_page4, decode_energy_meter, decode_float32_abcd,
+                       read_holding_request, simulate_frame, simulate_series, uuid7,
+                       FRAME_SIZE, TEMP_NA, FLAG_SIM, FLAG_MODBUS_ERROR,
+                       FLAG_THERMAL_ERROR, FLAG_RELAY_TRIP, FLAG_RTC_VALID)
+```
+
+## Wire format
+
+`FRAME_FMT = "<HBBIHHHHHHHHhhhHHHHIIH"`, 48 bytes, little-endian, no padding.
+CRC-16/CCITT-FALSE over bytes 0–45, stored little-endian in bytes 46–47.
+Magic `0x5053`, version `0x01`.
+
+Fixed-point scales are part of the protocol: voltages /10 V, currents /100 A, frequency
+/100 Hz, power factor /1000, temperatures /100 °C, fuel /10 %.
+
+`TEMP_NA = -32768` means "sensor absent". It is signed so it can never be confused with 0 °C.
+
+## API
+
+```python
+TelemetryFrame(**fields).pack() -> bytes          # 48 bytes, sets .crc16
+TelemetryFrame.unpack(raw: bytes) -> TelemetryFrame  # raises FrameError
+validate_bytes(raw: bytes) -> bool
+frame.readings() -> dict                          # engineering units, None where TEMP_NA
+frame.has(flag: int) -> bool
+frame.set_flag(flag: int, value: bool = True) -> TelemetryFrame
+frame.flag_names() -> list[str]
+frame.to_dict() -> dict                           # JSON-safe summary
+
+RingBuffer(capacity: int).push(bytes) / push_frame(frame) / pop() -> TelemetryFrame | None
+RingBuffer.drain(limit: int | None) -> list[TelemetryFrame]; .dropped, .full, len()
+
+crc16_ccitt(data: bytes, initial: int = 0xFFFF) -> int   # check value 0x29B1 for b"123456789"
+modbus_crc16(data: bytes) -> int                          # check value 0x4B37
+modbus_append_crc(frame: bytes) -> bytes                  # little-endian CRC appended
+modbus_check_crc(frame: bytes) -> bool
+read_holding_request(slave: int, start: int, count: int) -> bytes
+
+decode_genset_page4(regs: list[int]) -> dict              # 26 words, high word first
+decode_energy_meter(regs: list[int]) -> dict              # 9 words, LOW word first
+decode_float32_abcd(high: int, low: int) -> float
+
+simulate_frame(scenario=0, tick=0, seq=0, epoch_sec=..., relay_limit_c=75) -> TelemetryFrame
+simulate_series(count, scenario=0, start_tick=0, start_seq=0, epoch_sec=...) -> list
+uuid7() -> str
+```
+
+Scenarios: `0` healthy, `1` voltage sag, `2` thermal runaway (sets `FLAG_RELAY_TRIP` above
+the limit), `3` low fuel and oil. Deterministic: same `(scenario, tick, seq)` → same bytes.
+
+## CLI
+
+```bash
+wireframe verify                                  # 24 self-checks, exit 1 on failure
+wireframe frame --scenario 2 --tick 40 [--json]
+wireframe push --url http://localhost:8000/telemetry --scenario 2 --count 5 [--token T]
+```
+
+`push` POSTs one packet per frame with a fresh UUIDv7 `packetId` for idempotency.
+
+## Invariants (do not break)
+
+1. `FRAME_SIZE == 48`. The golden vector in `tests/test_frame.py` pins the exact bytes; if it
+   fails, the wire format changed and deployed firmware can no longer be read.
+2. All 384 single-bit flips must be rejected. The suite asserts this exhaustively.
+3. `TEMP_NA` is signed and distinct from zero, and decodes to `None` in `readings()`.
+4. Ring buffer drops the **oldest** frame when full and increments `.dropped`.
+
+## Gotchas an LLM usually gets wrong
+
+- Struct alignment: the `"<"` prefix disables padding. Adding `"@"` or omitting `<` changes
+  the size and silently breaks the CRC offset.
+- The CRC covers 46 bytes, not 48. `crc16_ccitt(raw[:46])`, then compare to the last word.
+- Two different word orders exist in this file on purpose: genset registers are high-word-
+  first, energy meters are low-word-first. Do not "fix" one to match the other.
+- `struct.pack("<h", …)` for signed fields; `"<H"` silently wraps negative temperatures.
+- Do not add numpy or pyserial. The package is standard library only; transport is the
+  caller's problem.
+
+## Test
+
+```bash
+python -m unittest discover -s tests -t .   # 33 tests, no pytest required
+wireframe verify                            # 24 runtime checks
+```
+
+## License
+
+MIT © 2026 Abdulawwal Intisor
