@@ -12,7 +12,8 @@ permissions:
 jobs:
   test:
     name: python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    # ubuntu-latest no longer carries a 3.9 toolchain; 22.04 covers the whole matrix.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
