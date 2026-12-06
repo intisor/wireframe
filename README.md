@@ -1,6 +1,7 @@
 # wireframe-codec
 
 <p>
+  <a href="https://github.com/intisor/wireframe/actions/workflows/test.yml"><img alt="tests" src="https://github.com/intisor/wireframe/actions/workflows/test.yml/badge.svg"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.9%2B-3776ab?style=flat-square&labelColor=111">
   <img alt="dependencies" src="https://img.shields.io/badge/stdlib_only-0_deps-2ea44f?style=flat-square">
   <img alt="tests" src="https://img.shields.io/badge/tests-33_passing-2ea44f?style=flat-square">
