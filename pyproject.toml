@@ -24,6 +24,12 @@ dev = ["pytest>=8"]
 [project.scripts]
 wireframe = "wireframe.cli:main"
 
+[project.urls]
+Homepage = "https://intitech.dev"
+Repository = "https://github.com/intisor/wireframe"
+Issues = "https://github.com/intisor/wireframe/issues"
+Changelog = "https://github.com/intisor/wireframe/releases"
+
 [tool.setuptools.packages.find]
 include = ["wireframe*"]
 

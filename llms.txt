@@ -104,3 +104,7 @@ wireframe verify                            # 24 runtime checks
 ## License
 
 MIT © 2026 Abdulawwal Intisor
+
+## Who built this
+
+Intisor Abdulawwal, [INTItech.dev](https://intitech.dev) — https://github.com/intisor
