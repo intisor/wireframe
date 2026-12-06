@@ -1,0 +1,104 @@
+name: release
+
+# Publishing is driven by a tag, never by a push to main.
+#   1. bump "version" in pyproject.toml
+#   2. git commit -am "chore: release v0.1.1"
+#   3. git tag v0.1.1 && git push origin main --tags
+#
+# Authentication is OIDC trusted publishing — no PYPI_API_TOKEN secret is needed, but
+# PyPI must know about this repo first:
+#   PyPI -> Your projects -> wireframe-codec -> Publishing -> add a trusted publisher
+#     owner: intisor   repository: wireframe   workflow: release.yml   environment: pypi
+# For a package that does not exist yet, create a *pending* publisher with the same values.
+# To use a token instead, drop `environment:` and pass
+#   password: ${{ secrets.PYPI_API_TOKEN }}   to the publish step.
+#
+# "Run workflow" in the Actions tab is a dry run: it builds and verifies, and never uploads.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build and verify
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Tag matches pyproject.toml
+        if: github.event_name == 'push'
+        run: |
+          python - <<'PY'
+          import os, sys, tomllib
+          version = tomllib.load(open('pyproject.toml', 'rb'))['project']['version']
+          tag = os.environ['GITHUB_REF_NAME'].lstrip('v')
+          print(f'tag: {tag}')
+          print(f'pyproject: {version}')
+          if tag != version:
+              sys.exit(f'::error::tag {tag} does not match pyproject {version}')
+          PY
+
+      - name: Install
+        run: python -m pip install --upgrade pip build && python -m pip install -e .
+
+      - name: Test
+        run: |
+          python -m unittest discover -s tests -t .
+          python -m wireframe.cli verify
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: The wheel contains the package
+        run: |
+          python -m zipfile -l dist/*.whl | grep -q 'wireframe/frame.py'
+          python -m zipfile -l dist/*.whl | grep -q 'wireframe/cli.py'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: publish to PyPI
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: pypi
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+  notes:
+    name: release notes
+    needs: publish
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
